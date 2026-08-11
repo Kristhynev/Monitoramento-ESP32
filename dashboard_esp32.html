@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoramento ESP32</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111a2b;
+      --panel-2: #162238;
+      --text: #eef4ff;
+      --muted: #91a0b8;
+      --border: rgba(255,255,255,.08);
+      --accent: #6ea8fe;
+      --danger: #ff5d73;
+      --success: #38d39f;
+      --warning: #ffcc66;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: Inter, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .container {
+      width: min(1200px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 32px 0 50px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+
+    h1 {
+      font-size: clamp(26px, 4vw, 38px);
+      margin-bottom: 7px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .connection {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--warning);
+    }
+
+    .dot.online { background: var(--success); }
+    .dot.offline { background: var(--danger); }
+
+    .alert {
+      display: none;
+      padding: 17px 20px;
+      border: 1px solid rgba(255,93,115,.35);
+      border-radius: 14px;
+      background: rgba(255,93,115,.12);
+      color: #ffdbe0;
+      margin-bottom: 22px;
+      font-weight: 700;
+    }
+
+    .alert.show {
+      display: block;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      min-height: 145px;
+    }
+
+    .card-title {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 14px;
+    }
+
+    .value {
+      font-size: clamp(28px, 4vw, 42px);
+      font-weight: 800;
+      letter-spacing: -1px;
+    }
+
+    .unit {
+      font-size: 17px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .status-normal { color: var(--success); }
+    .status-alert { color: var(--danger); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+    }
+
+    .panel h2 {
+      font-size: 18px;
+      margin-bottom: 5px;
+    }
+
+    .panel p {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 18px;
+    }
+
+    .chart-box {
+      height: 300px;
+      position: relative;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th, td {
+      padding: 13px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 5px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .badge.ok {
+      color: #bff7e4;
+      background: rgba(56,211,159,.12);
+    }
+
+    .badge.danger {
+      color: #ffdbe0;
+      background: rgba(255,93,115,.12);
+    }
+
+    footer {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+      margin-top: 22px;
+    }
+
+    @media (max-width: 900px) {
+      .cards {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .grid {
+        grid-template-columns: 1fr;
+      }
+
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .container {
+        width: min(100% - 20px, 1200px);
+        padding-top: 20px;
+      }
+
+      .cards {
+        grid-template-columns: 1fr;
+      }
+
+      .card {
+        min-height: 120px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+
+    <header>
+      <div>
+        <h1>Monitoramento ESP32</h1>
+        <div class="subtitle">
+          DHT22 · temperatura e umidade · Firebase Realtime Database
+        </div>
+      </div>
+
+      <div class="connection">
+        <span id="connectionDot" class="dot"></span>
+        <span id="connectionText">Conectando...</span>
+      </div>
+    </header>
+
+    <section id="alertBox" class="alert">
+      ⚠ ALERTA: a temperatura ultrapassou o limite definido.
+    </section>
+
+    <section class="cards">
+
+      <article class="card">
+        <div class="card-title">Temperatura atual</div>
+        <div class="value">
+          <span id="temperature">--</span>
+          <span class="unit">°C</span>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-title">Umidade atual</div>
+        <div class="value">
+          <span id="humidity">--</span>
+          <span class="unit">%</span>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-title">Limite de temperatura</div>
+        <div class="value">
+          <span id="limit">--</span>
+          <span class="unit">°C</span>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-title">Status</div>
+        <div id="status" class="value status-normal">--</div>
+      </article>
+
+    </section>
+
+    <section class="grid">
+
+      <article class="panel">
+        <h2>Temperatura</h2>
+        <p>Últimas leituras registradas pelo ESP32.</p>
+        <div class="chart-box">
+          <canvas id="temperatureChart"></canvas>
+        </div>
+      </article>
+
+      <article class="panel">
+        <h2>Umidade</h2>
+        <p>Últimas leituras registradas pelo ESP32.</p>
+        <div class="chart-box">
+          <canvas id="humidityChart"></canvas>
+        </div>
+      </article>
+
+    </section>
+
+    <section class="panel">
+      <h2>Histórico de leituras</h2>
+      <p>As leituras são obtidas do nó <strong>/historico</strong> do Firebase.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Leitura</th>
+              <th>Temperatura</th>
+              <th>Umidade</th>
+              <th>Limite</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+
+          <tbody id="historyTable">
+            <tr>
+              <td colspan="5">Aguardando dados...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      Atualização automática a cada 2 segundos · ESP32 + DHT22 + Firebase
+    </footer>
+
+  </main>
+
+  <script>
+    // =========================================================
+    // CONFIGURAÇÃO
+    // =========================================================
+
+    const FIREBASE_URL =
+      "https://monitoramento-esp32-3df62-default-rtdb.firebaseio.com";
+
+    const MAX_LEITURAS = 30;
+
+    let temperatureChart;
+    let humidityChart;
+
+
+    // =========================================================
+    // ELEMENTOS
+    // =========================================================
+
+    const temperatureElement =
+      document.getElementById("temperature");
+
+    const humidityElement =
+      document.getElementById("humidity");
+
+    const limitElement =
+      document.getElementById("limit");
+
+    const statusElement =
+      document.getElementById("status");
+
+    const alertBox =
+      document.getElementById("alertBox");
+
+    const connectionDot =
+      document.getElementById("connectionDot");
+
+    const connectionText =
+      document.getElementById("connectionText");
+
+    const historyTable =
+      document.getElementById("historyTable");
+
+
+    // =========================================================
+    // STATUS DA CONEXÃO
+    // =========================================================
+
+    function setConnection(online) {
+
+      connectionDot.classList.remove("online", "offline");
+
+      if (online) {
+        connectionDot.classList.add("online");
+        connectionText.textContent = "Firebase conectado";
+      } else {
+        connectionDot.classList.add("offline");
+        connectionText.textContent = "Sem conexão";
+      }
+    }
+
+
+    // =========================================================
+    // BUSCAR DADOS ATUAIS
+    // =========================================================
+
+    async function carregarSensor() {
+
+      const response =
+        await fetch(`${FIREBASE_URL}/sensor.json`);
+
+      if (!response.ok) {
+        throw new Error("Falha ao acessar /sensor");
+      }
+
+      return await response.json();
+    }
+
+
+    // =========================================================
+    // BUSCAR HISTÓRICO
+    // =========================================================
+
+    async function carregarHistorico() {
+
+      const response =
+        await fetch(`${FIREBASE_URL}/historico.json`);
+
+      if (!response.ok) {
+        throw new Error("Falha ao acessar /historico");
+      }
+
+      const data = await response.json();
+
+      if (!data) {
+        return [];
+      }
+
+      return Object.entries(data)
+        .map(([id, leitura]) => ({
+          id,
+          ...leitura
+        }))
+        .sort((a, b) => {
+
+          // As chaves geradas pelo Firebase também mantêm
+          // uma ordem cronológica aproximada.
+          return a.id.localeCompare(b.id);
+        })
+        .slice(-MAX_LEITURAS);
+    }
+
+
+    // =========================================================
+    // ATUALIZAR CARDS
+    // =========================================================
+
+    function atualizarCards(sensor) {
+
+      if (!sensor) {
+        return;
+      }
+
+      const temperatura =
+        Number(sensor.temperatura);
+
+      const umidade =
+        Number(sensor.umidade);
+
+      const limite =
+        Number(sensor.limiteTemperatura);
+
+      const alerta =
+        sensor.alerta === true;
+
+
+      temperatureElement.textContent =
+        Number.isFinite(temperatura)
+          ? temperatura.toFixed(1)
+          : "--";
+
+
+      humidityElement.textContent =
+        Number.isFinite(umidade)
+          ? umidade.toFixed(1)
+          : "--";
+
+
+      limitElement.textContent =
+        Number.isFinite(limite)
+          ? limite.toFixed(1)
+          : "--";
+
+
+      if (alerta) {
+
+        statusElement.textContent = "ALERTA";
+        statusElement.className =
+          "value status-alert";
+
+        alertBox.classList.add("show");
+
+      } else {
+
+        statusElement.textContent = "NORMAL";
+        statusElement.className =
+          "value status-normal";
+
+        alertBox.classList.remove("show");
+      }
+    }
+
+
+    // =========================================================
+    // GRÁFICO DE TEMPERATURA
+    // =========================================================
+
+    function atualizarGraficoTemperatura(historico) {
+
+      const labels =
+        historico.map((item, index) =>
+          `#${index + 1}`
+        );
+
+      const valores =
+        historico.map(item =>
+          Number(item.temperatura)
+        );
+
+
+      if (temperatureChart) {
+        temperatureChart.destroy();
+      }
+
+
+      temperatureChart = new Chart(
+        document.getElementById("temperatureChart"),
+        {
+          type: "line",
+
+          data: {
+            labels,
+
+            datasets: [
+              {
+                label: "Temperatura (°C)",
+                data: valores,
+                borderWidth: 2,
+                tension: 0.35,
+                fill: true
+              }
+            ]
+          },
+
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+
+            plugins: {
+              legend: {
+                display: false
+              }
+            },
+
+            scales: {
+              y: {
+                beginAtZero: false
+              }
+            }
+          }
+        }
+      );
+    }
+
+
+    // =========================================================
+    // GRÁFICO DE UMIDADE
+    // =========================================================
+
+    function atualizarGraficoUmidade(historico) {
+
+      const labels =
+        historico.map((item, index) =>
+          `#${index + 1}`
+        );
+
+      const valores =
+        historico.map(item =>
+          Number(item.umidade)
+        );
+
+
+      if (humidityChart) {
+        humidityChart.destroy();
+      }
+
+
+      humidityChart = new Chart(
+        document.getElementById("humidityChart"),
+        {
+          type: "line",
+
+          data: {
+            labels,
+
+            datasets: [
+              {
+                label: "Umidade (%)",
+                data: valores,
+                borderWidth: 2,
+                tension: 0.35,
+                fill: true
+              }
+            ]
+          },
+
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+
+            plugins: {
+              legend: {
+                display: false
+              }
+            },
+
+            scales: {
+              y: {
+                min: 0,
+                max: 100
+              }
+            }
+          }
+        }
+      );
+    }
+
+
+    // =========================================================
+    // TABELA
+    // =========================================================
+
+    function atualizarTabela(historico) {
+
+      if (historico.length === 0) {
+
+        historyTable.innerHTML =
+          `<tr>
+             <td colspan="5">
+               Nenhuma leitura registrada.
+             </td>
+           </tr>`;
+
+        return;
+      }
+
+
+      const linhas =
+        [...historico]
+          .reverse()
+          .map((item, index) => {
+
+            const temperatura =
+              Number(item.temperatura);
+
+            const umidade =
+              Number(item.umidade);
+
+            const limite =
+              Number(item.limiteTemperatura);
+
+            const alerta =
+              item.alerta === true;
+
+
+            return `
+              <tr>
+
+                <td>#${historico.length - index}</td>
+
+                <td>
+                  ${temperatura.toFixed(1)} °C
+                </td>
+
+                <td>
+                  ${umidade.toFixed(1)} %
+                </td>
+
+                <td>
+                  ${limite.toFixed(1)} °C
+                </td>
+
+                <td>
+                  <span class="badge ${alerta ? "danger" : "ok"}">
+                    ${alerta ? "ALERTA" : "NORMAL"}
+                  </span>
+                </td>
+
+              </tr>
+            `;
+          })
+          .join("");
+
+
+      historyTable.innerHTML = linhas;
+    }
+
+
+    // =========================================================
+    // ATUALIZAÇÃO PRINCIPAL
+    // =========================================================
+
+    async function atualizarDashboard() {
+
+      try {
+
+        const [sensor, historico] =
+          await Promise.all([
+            carregarSensor(),
+            carregarHistorico()
+          ]);
+
+
+        atualizarCards(sensor);
+
+        atualizarGraficoTemperatura(historico);
+
+        atualizarGraficoUmidade(historico);
+
+        atualizarTabela(historico);
+
+        setConnection(true);
+
+      } catch (erro) {
+
+        console.error(
+          "Erro no dashboard:",
+          erro
+        );
+
+        setConnection(false);
+      }
+    }
+
+
+    // =========================================================
+    // INICIAR
+    // =========================================================
+
+    atualizarDashboard();
+
+    // Atualiza a cada 2 segundos.
+    setInterval(
+      atualizarDashboard,
+      2000
+    );
+
+  </script>
+
+</body>
+</html>
